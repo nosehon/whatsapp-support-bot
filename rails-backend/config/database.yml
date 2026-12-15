@@ -1,0 +1,33 @@
+default: &default
+  adapter: mysql2
+  encoding: utf8mb4
+  host: <%= ENV.fetch("MYSQL_HOST", "127.0.0.1") %>
+  port: <%= ENV.fetch("MYSQL_PORT", 3306) %>
+  username: <%= ENV.fetch("MYSQL_USER", "whatsapp_support") %>
+  password: <%= ENV.fetch("MYSQL_PASSWORD", "") %>
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+  variables:
+    transaction_isolation: READ-COMMITTED
+
+development:
+  primary:
+    <<: *default
+    database: <%= ENV.fetch("MYSQL_DATABASE", "whatsapp_support") %>
+  queue:
+    <<: *default
+    database: <%= ENV.fetch("MYSQL_QUEUE_DATABASE", "whatsapp_support_queue") %>
+    migrations_paths: db/queue_migrate
+
+test:
+  <<: *default
+  database: <%= ENV.fetch("MYSQL_TEST_DATABASE", "whatsapp_support_test") %>
+
+production:
+  primary: &primary_production
+    adapter: postgresql
+    url: <%= ENV.fetch("DATABASE_URL", "") %>
+    pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
+  queue:
+    <<: *primary_production
+    url: <%= ENV.fetch("QUEUE_DATABASE_URL", ENV.fetch("DATABASE_URL", "")) %>
+    migrations_paths: db/queue_migrate

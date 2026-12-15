@@ -1,0 +1,13 @@
+{
+  "event": "message",
+  "session": "default",
+  "payload": {
+    "id": "false_REDACTED_MEDIA_MESSAGE_ID@lid",
+    "timestamp": 1770000002,
+    "from": "REDACTED_CHAT_ID@lid",
+    "fromMe": false,
+    "body": "",
+    "hasMedia": true,
+    "media": { "mimetype": "image/jpeg", "filename": "redacted.jpg", "url": null }
+  }
+}

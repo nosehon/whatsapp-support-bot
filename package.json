@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "build": "docker compose --env-file .env -f waha/docker-compose.yml build"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.18",
+    "@neon/env": "^2.1.21"
+  }
+}

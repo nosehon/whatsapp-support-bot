@@ -1,0 +1,12 @@
+{
+  "event": "message",
+  "session": "default",
+  "payload": {
+    "id": "false_REDACTED_MESSAGE_ID@lid",
+    "timestamp": 1770000000,
+    "from": "REDACTED_CHAT_ID@lid",
+    "fromMe": false,
+    "body": "¿Cuál es el horario?",
+    "hasMedia": false
+  }
+}

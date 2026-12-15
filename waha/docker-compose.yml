@@ -1,0 +1,148 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: whatsapp_support
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--user=root", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [support_private]
+    restart: unless-stopped
+
+  rails-migrate:
+    build:
+      context: ../rails-backend
+    environment:
+      RAILS_ENV: development
+      RAILS_LOG_TO_STDOUT: "true"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: whatsapp_support
+      MYSQL_USER: root
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in the root .env}
+      WAHA_SESSION: ${WAHA_SESSION:-default}
+      RAG_BASE_URL: http://rag-service:8000
+      RAG_SHARED_SECRET: ${RAG_SHARED_SECRET:?Set RAG_SHARED_SECRET in the root .env}
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:?Set WAHA_WEBHOOK_SECRET in the root .env}
+      RATE_LIMIT_COUNT: ${RATE_LIMIT_COUNT:-20}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      HANDOFF_FALLBACK_LIMIT: ${HANDOFF_FALLBACK_LIMIT:-3}
+    command: bundle exec rails db:prepare
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks: [support_private]
+    restart: "no"
+
+  rails:
+    build:
+      context: ../rails-backend
+    environment:
+      RAILS_ENV: development
+      RAILS_LOG_TO_STDOUT: "true"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: whatsapp_support
+      MYSQL_USER: root
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in the root .env}
+      WAHA_SESSION: ${WAHA_SESSION:-default}
+      RAG_BASE_URL: http://rag-service:8000
+      RAG_SHARED_SECRET: ${RAG_SHARED_SECRET:?Set RAG_SHARED_SECRET in the root .env}
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:?Set WAHA_WEBHOOK_SECRET in the root .env}
+      RATE_LIMIT_COUNT: ${RATE_LIMIT_COUNT:-20}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      HANDOFF_FALLBACK_LIMIT: ${HANDOFF_FALLBACK_LIMIT:-3}
+    ports:
+      - "127.0.0.1:${RAILS_HOST_PORT:-3000}:3000"
+    depends_on:
+      rails-migrate:
+        condition: service_completed_successfully
+    networks: [support_private]
+    restart: unless-stopped
+
+  rails-worker:
+    build:
+      context: ../rails-backend
+    environment:
+      RAILS_ENV: development
+      RAILS_LOG_TO_STDOUT: "true"
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: whatsapp_support
+      MYSQL_USER: root
+      WAHA_BASE_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in the root .env}
+      WAHA_SESSION: ${WAHA_SESSION:-default}
+      RAG_BASE_URL: http://rag-service:8000
+      RAG_SHARED_SECRET: ${RAG_SHARED_SECRET:?Set RAG_SHARED_SECRET in the root .env}
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      WAHA_WEBHOOK_SECRET: ${WAHA_WEBHOOK_SECRET:?Set WAHA_WEBHOOK_SECRET in the root .env}
+      RATE_LIMIT_COUNT: ${RATE_LIMIT_COUNT:-20}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      HANDOFF_FALLBACK_LIMIT: ${HANDOFF_FALLBACK_LIMIT:-3}
+    command: bundle exec bin/jobs
+    depends_on:
+      rails-migrate:
+        condition: service_completed_successfully
+    networks: [support_private]
+    restart: unless-stopped
+
+  rag-service:
+    build:
+      context: ../rag-service
+    environment:
+      RAG_SHARED_SECRET: ${RAG_SHARED_SECRET:?Set RAG_SHARED_SECRET in the root .env}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in the root .env}
+      RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-gemini-3.5-flash-lite}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-gemini-embedding-001}
+      RAG_MIN_RELEVANCE: ${RAG_MIN_RELEVANCE:-0.35}
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      RAG_DATA_DIR: /var/lib/rag
+      KNOWLEDGE_INDEX_ROOT: /var/lib/rag/customer_knowledge
+      KNOWLEDGE_SOURCE_DIR: /var/lib/rag/sources
+    volumes:
+      - ../chroma_db_telegram/customer_knowledge:/var/lib/rag/customer_knowledge
+      - ../rag_documents:/var/lib/rag/sources
+    ports:
+      - "127.0.0.1:${RAG_HOST_PORT:-8000}:8000"
+    networks: [support_private]
+    restart: unless-stopped
+
+  waha:
+    image: devlikeapro/waha:noweb-2026.11.1
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in the root .env}
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:-operator}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in the root .env}
+      WAHA_SESSION_NAMESPACE: noweb
+      WAHA_NAMESPACE: noweb
+      WHATSAPP_HOOK_URL: http://rails:3000/api/v1/waha/webhook
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET:?Set WAHA_WEBHOOK_SECRET in the root .env}
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "5"
+    volumes:
+      - waha_sessions:/app/.sessions
+    ports:
+      - "127.0.0.1:${WAHA_HOST_PORT:-3001}:3000"
+    networks: [support_private]
+    restart: unless-stopped
+
+networks:
+  support_private:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  waha_sessions:

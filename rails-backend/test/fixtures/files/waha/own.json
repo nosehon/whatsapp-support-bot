@@ -1,0 +1,12 @@
+{
+  "event": "message",
+  "session": "default",
+  "payload": {
+    "id": "true_REDACTED_OWN_MESSAGE_ID@lid",
+    "timestamp": 1770000003,
+    "from": "REDACTED_CHAT_ID@lid",
+    "fromMe": true,
+    "body": "Respuesta enviada por el operador",
+    "hasMedia": false
+  }
+}

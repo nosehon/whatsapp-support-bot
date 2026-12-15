@@ -1,0 +1,32 @@
+.env
+.env.*
+!.env.example
+
+# WhatsApp session keys, Chroma vectors, uploaded support documents, and logs
+waha/.sessions/
+chroma_db_telegram/
+rag-service/data/
+rag_documents/
+logs/
+
+# Rails local state and secrets
+rails-backend/config/master.key
+rails-backend/config/credentials/*.key
+rails-backend/log/*
+rails-backend/tmp/*
+rails-backend/storage/*
+rails-backend/.bundle/
+rails-backend/vendor/bundle/
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+venv/
+*/.venv/
+nltk_data/
+chroma_db_streamlit/
+.venv/
+.venv/bin
+.venv/bin/
+.neon
+node_modules/

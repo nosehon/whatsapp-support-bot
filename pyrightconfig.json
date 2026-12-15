@@ -1,0 +1,6 @@
+{
+  "extraPaths": [
+    "rag-service"
+  ],
+  "pythonVersion": "3.12"
+}

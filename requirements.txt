@@ -1,0 +1,14 @@
+streamlit
+langchain
+langchain-google-genai
+langchain-text-splitters
+langchain-chroma
+pypdf
+nltk
+chromadb
+python-telegram-bot
+fastapi
+uvicorn
+python-multipart
+httpx
+python-dotenv

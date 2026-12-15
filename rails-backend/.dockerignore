@@ -1,0 +1,7 @@
+.bundle
+log
+tmp
+storage
+vendor/bundle
+config/master.key
+config/credentials/*.key

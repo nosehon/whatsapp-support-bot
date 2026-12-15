@@ -1,0 +1,13 @@
+{
+  "event": "message",
+  "session": "default",
+  "payload": {
+    "id": "false_REDACTED_GROUP_MESSAGE_ID",
+    "timestamp": 1770000001,
+    "from": "REDACTED_GROUP_ID@g.us",
+    "participant": "REDACTED_PARTICIPANT@lid",
+    "fromMe": false,
+    "body": "Mensaje de grupo de prueba",
+    "hasMedia": false
+  }
+}
