@@ -1,7 +1,5 @@
-import asyncio
 import logging
 import os
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,23 +8,12 @@ import httpx
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
-from rag_engine import (
-    create_ai_models,
-    create_rag_chain,
-    ensure_nltk_data,
-    load_retriever,
-)
-
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("rag_system.telegram")
 PROJECT_ROOT = Path(__file__).resolve().parent
-CHROMA_DB_ROOT = PROJECT_ROOT / "chroma_db_telegram"
-INDEX_ROOT = CHROMA_DB_ROOT / "customer_knowledge"
-ACTIVE_INDEX_FILE = INDEX_ROOT / "active_index"
 MAX_TELEGRAM_FILE_SIZE = 20 * 1024 * 1024
 TELEGRAM_MESSAGE_LIMIT = 4000
 
@@ -50,98 +37,6 @@ def parse_admin_ids(value):
 def is_admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     return user is not None and user.id in context.application.bot_data["admin_ids"]
-
-
-def get_active_index_path():
-    try:
-        index_name = ACTIVE_INDEX_FILE.read_text(encoding="utf-8").strip()
-    except FileNotFoundError:
-        return None
-
-    if not index_name.startswith("index-") or Path(index_name).name != index_name:
-        raise ValueError("The active Telegram knowledge base pointer is invalid.")
-    return INDEX_ROOT / index_name
-
-
-def load_customer_retriever(embedding_model):
-    index_path = get_active_index_path()
-    if index_path is None:
-        return None
-    if not index_path.is_dir():
-        raise FileNotFoundError("The active Telegram knowledge base index is missing.")
-
-    retriever = load_retriever(embedding_model, str(index_path))
-    if retriever is None:
-        raise RuntimeError("The active Telegram knowledge base could not be loaded.")
-    return retriever
-
-
-async def refresh_customer_retriever(context):
-    """Reload the retriever when another process publishes a shared index."""
-    bot_data = context.application.bot_data
-    index_lock = bot_data.get("index_lock")
-    if index_lock is None:
-        index_lock = asyncio.Lock()
-        bot_data["index_lock"] = index_lock
-
-    async with index_lock:
-        while True:
-            try:
-                active_path = get_active_index_path()
-            except Exception as error:
-                bot_data["retriever"] = None
-                logger.error(
-                    "Could not read the shared customer index pointer (%s).",
-                    type(error).__name__,
-                )
-                return None
-
-            active_name = active_path.name if active_path is not None else None
-            if active_name == bot_data.get("active_index_name"):
-                return bot_data.get("retriever")
-            if active_path is None:
-                bot_data["active_index_name"] = None
-                bot_data["retriever"] = None
-                return None
-            if not active_path.is_dir():
-                bot_data["retriever"] = None
-                logger.error("The active shared customer index is unavailable.")
-                return None
-
-            try:
-                retriever = await asyncio.to_thread(
-                    load_retriever,
-                    bot_data["embedding_model"],
-                    str(active_path),
-                )
-            except Exception as error:
-                bot_data["retriever"] = None
-                logger.error(
-                    "Could not load the shared customer index (%s).",
-                    type(error).__name__,
-                )
-                return None
-            if retriever is None:
-                bot_data["retriever"] = None
-                logger.error("The active shared customer index could not be loaded.")
-                return None
-
-            try:
-                current_path = get_active_index_path()
-            except Exception as error:
-                bot_data["retriever"] = None
-                logger.error(
-                    "Could not recheck the shared customer index pointer (%s).",
-                    type(error).__name__,
-                )
-                return None
-            if current_path != active_path:
-                continue
-
-            bot_data["active_index_name"] = active_name
-            bot_data["retriever"] = retriever
-            logger.info("Reloaded the shared customer knowledge base.")
-            return retriever
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -217,7 +112,6 @@ async def handle_pdf(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
             response.raise_for_status()
             published = response.json()
-            await refresh_customer_retriever(context)
 
         logger.info("Administrator published the shared customer knowledge index.")
         await message.reply_text(
@@ -237,25 +131,15 @@ async def handle_question(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if message is None or not message.text:
         return
 
-    retriever = await refresh_customer_retriever(context)
-    if retriever is None:
-        await message.reply_text(
-            "El asistente todavía no tiene documentos configurados. "
-            "Inténtalo de nuevo más tarde."
-        )
-        return
-
     try:
-        await message.reply_text("Buscando en la información de la empresa...")
-        chain = create_rag_chain(
-            context.application.bot_data["chat_model"],
-            retriever,
-        )
-        loop = asyncio.get_running_loop()
-        answer = await loop.run_in_executor(
-            None,
-            partial(chain.invoke, message.text),
-        )
+        service_url = os.environ.get("RAG_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+        async with httpx.AsyncClient(timeout=180) as client:
+            response = await client.post(f"{service_url}/query",
+                headers={"X-RAG-Shared-Secret": os.environ["RAG_SHARED_SECRET"]},
+                json={"request_id": str(update.update_id), "question": message.text[:3000]})
+        response.raise_for_status()
+        result = response.json()
+        answer = result["answer"] if result["status"] == "answered" else "No encontré esa información en los documentos."
         for start_index in range(0, len(answer), TELEGRAM_MESSAGE_LIMIT):
             await message.reply_text(
                 answer[start_index : start_index + TELEGRAM_MESSAGE_LIMIT]
@@ -280,13 +164,12 @@ async def handle_unexpected_error(_update: object, context: ContextTypes.DEFAULT
 def main():
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    google_api_key = os.environ.get("GOOGLE_API_KEY")
     admin_ids_value = os.environ.get("TELEGRAM_ADMIN_IDS")
     missing = [
         name
         for name, value in (
             ("TELEGRAM_BOT_TOKEN", telegram_token),
-            ("GOOGLE_API_KEY", google_api_key),
+            ("RAG_SHARED_SECRET", os.environ.get("RAG_SHARED_SECRET")),
         )
         if not value
     ]
@@ -300,38 +183,12 @@ def main():
     except ValueError as error:
         raise SystemExit(str(error)) from error
 
-    ensure_nltk_data()
-    chat_model, embedding_model = create_ai_models(google_api_key)
     application = Application.builder().token(telegram_token).build()
     application.bot_data["admin_ids"] = admin_ids
-    application.bot_data["chat_model"] = chat_model
-    application.bot_data["embedding_model"] = embedding_model
-    application.bot_data["index_lock"] = asyncio.Lock()
     if not admin_ids:
         logger.warning(
             "No Telegram admins configured; PDF uploads are disabled. "
             "Send /id to the bot to find your user ID."
-        )
-
-    INDEX_ROOT.mkdir(parents=True, mode=0o700, exist_ok=True)
-    os.chmod(INDEX_ROOT, 0o700)
-    application.bot_data["active_index_name"] = None
-    try:
-        retriever = load_customer_retriever(embedding_model)
-        application.bot_data["retriever"] = retriever
-        if retriever is None:
-            logger.info("No shared customer PDF is configured yet.")
-        else:
-            active_path = get_active_index_path()
-            application.bot_data["active_index_name"] = (
-                active_path.name if active_path is not None else None
-            )
-            logger.info("Loaded the shared customer knowledge base.")
-    except Exception as error:
-        application.bot_data["retriever"] = None
-        logger.error(
-            "Could not load the customer knowledge base (%s).",
-            type(error).__name__,
         )
 
     application.add_handler(CommandHandler("start", start))

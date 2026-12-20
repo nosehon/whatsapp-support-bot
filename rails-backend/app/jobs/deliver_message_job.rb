@@ -31,9 +31,15 @@ class DeliverMessageJob < ApplicationJob
       message.update!(delivery_status: "sent")
     end
 
-    retry_job(wait: 1.second) if deferred
+    retry_job(wait: 1.second) if deferred && ENV["BOT_MODE"] != "n8n_ollama"
   rescue Waha::Client::ConnectionError => error
-    if executions < MAX_ATTEMPTS
+    if ENV["BOT_MODE"] == "n8n_ollama"
+      message.with_lock do
+        attempts = message.metadata.fetch("connection_attempts", 0) + 1
+        message.update!(metadata: message.metadata.merge("connection_attempts" => attempts),
+          delivery_status: attempts >= MAX_ATTEMPTS ? "failed" : "queued")
+      end
+    elsif executions < MAX_ATTEMPTS
       retry_job(wait: [2**executions, 60].min.seconds)
     else
       message&.update!(delivery_status: "failed")

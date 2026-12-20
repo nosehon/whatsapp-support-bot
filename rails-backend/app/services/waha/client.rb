@@ -8,6 +8,10 @@ module Waha
     class DeliveryUnknownError < StandardError; end
     class RejectedError < StandardError; end
 
+    def initialize(http: Net::HTTP)
+      @http = http
+    end
+
     def send_text(session:, chat_id:, text:)
       base_url = ENV.fetch("WAHA_BASE_URL", "http://127.0.0.1:3001")
       api_key = ENV.fetch("WAHA_API_KEY")
@@ -17,7 +21,7 @@ module Waha
       request["Content-Type"] = "application/json"
       request.body = JSON.generate(session: session, chatId: chat_id, text: text, linkPreview: false)
 
-      response = Net::HTTP.start(
+      response = @http.start(
         uri.host,
         uri.port,
         use_ssl: uri.scheme == "https",

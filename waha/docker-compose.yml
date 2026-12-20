@@ -19,6 +19,8 @@ services:
     build:
       context: ../rails-backend
     environment:
+      BOT_MODE: ${BOT_MODE:-rails_gemini}
+      FLOW_TOKEN: ${FLOW_TOKEN:-}
       RAILS_ENV: development
       RAILS_LOG_TO_STDOUT: "true"
       MYSQL_HOST: mysql
@@ -46,6 +48,9 @@ services:
     build:
       context: ../rails-backend
     environment:
+      BOT_MODE: ${BOT_MODE:-rails_gemini}
+      PANEL_PORT: ${PANEL_PORT:-8088}
+      FLOW_TOKEN: ${FLOW_TOKEN:-}
       RAILS_ENV: development
       RAILS_LOG_TO_STDOUT: "true"
       MYSQL_HOST: mysql
@@ -71,9 +76,12 @@ services:
     restart: unless-stopped
 
   rails-worker:
+    profiles: [rails_gemini]
     build:
       context: ../rails-backend
     environment:
+      BOT_MODE: ${BOT_MODE:-rails_gemini}
+      FLOW_TOKEN: ${FLOW_TOKEN:-}
       RAILS_ENV: development
       RAILS_LOG_TO_STDOUT: "true"
       MYSQL_HOST: mysql
@@ -102,7 +110,11 @@ services:
       context: ../rag-service
     environment:
       RAG_SHARED_SECRET: ${RAG_SHARED_SECRET:?Set RAG_SHARED_SECRET in the root .env}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:?Set GOOGLE_API_KEY in the root .env}
+      BOT_MODE: ${BOT_MODE:-rails_gemini}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3.5:4b}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-embeddinggemma}
       RAG_CHAT_MODEL: ${RAG_CHAT_MODEL:-gemini-3.5-flash-lite}
       RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-gemini-embedding-001}
       RAG_MIN_RELEVANCE: ${RAG_MIN_RELEVANCE:-0.35}
@@ -118,11 +130,33 @@ services:
     networks: [support_private]
     restart: unless-stopped
 
+  n8n:
+    profiles: [n8n_ollama]
+    image: docker.n8n.io/n8nio/n8n:3.5.8
+    environment:
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: "1"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: none
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../n8n:/flows:ro
+    ports: ["127.0.0.1:${N8N_HOST_PORT:-5678}:5678"]
+    networks: [support_private]
+    restart: unless-stopped
+
+  ollama:
+    profiles: [n8n_ollama]
+    image: ollama/ollama:0.40.20
+    volumes: [ollama_data:/root/.ollama]
+    networks: [support_private]
+    restart: unless-stopped
+
   waha:
     image: devlikeapro/waha:noweb-2026.11.1
     environment:
       WHATSAPP_DEFAULT_ENGINE: NOWEB
       WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in the root .env}
+      WAHA_DASHBOARD_NO_PASSWORD: "True"
       WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:-operator}
       WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in the root .env}
       WAHA_SESSION_NAMESPACE: noweb
@@ -146,3 +180,5 @@ networks:
 volumes:
   mysql_data:
   waha_sessions:
+  n8n_data:
+  ollama_data:

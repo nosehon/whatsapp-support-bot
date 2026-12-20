@@ -1,4 +1,13 @@
 namespace :bot do
+  desc "Resume persisted messages after switching back to the Rails worker"
+  task resume_pending: :environment do
+    pending = Message.where(direction: "inbound", processing_status: "pending")
+    pending.group(:conversation_id).minimum(:id).each_value { |id| ProcessInboundMessageJob.perform_later(id) }
+    Message.where(direction: "outbound", delivery_status: "queued").find_each do |reply|
+      DeliverMessageJob.perform_later(reply.id)
+    end
+  end
+
   desc "Enable automated replies"
   task enable: :environment do
     BotSetting.current.update!(bot_enabled: true)

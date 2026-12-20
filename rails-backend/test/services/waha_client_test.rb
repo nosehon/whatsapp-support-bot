@@ -21,8 +21,8 @@ class WahaClientTest < ActiveSupport::TestCase
       block.call(fake_http)
     end
 
-    Net::HTTP.stub(:start, starter) do
-      Waha::Client.new.send_text(
+    with_http(starter) do |client|
+      client.send_text(
         session: "default",
         chat_id: "REDACTED_CHAT_ID@lid",
         text: "Test reply"
@@ -42,9 +42,9 @@ class WahaClientTest < ActiveSupport::TestCase
       block.call(fake_http)
     end
 
-    Net::HTTP.stub(:start, starter) do
+    with_http(starter) do |client|
       assert_raises(Waha::Client::DeliveryUnknownError) do
-        Waha::Client.new.send_text(
+        client.send_text(
           session: "default",
           chat_id: "REDACTED_CHAT_ID@lid",
           text: "Test reply"
@@ -54,14 +54,21 @@ class WahaClientTest < ActiveSupport::TestCase
   end
 
   test "classifies a connection refusal as retryable before delivery" do
-    Net::HTTP.stub(:start, ->(*) { raise Errno::ECONNREFUSED }) do
+    with_http(->(*) { raise Errno::ECONNREFUSED }) do |client|
       assert_raises(Waha::Client::ConnectionError) do
-        Waha::Client.new.send_text(
+        client.send_text(
           session: "default",
           chat_id: "REDACTED_CHAT_ID@lid",
           text: "Test reply"
         )
       end
     end
+  end
+  private
+
+  def with_http(starter)
+    http = Object.new
+    http.define_singleton_method(:start, &starter)
+    yield Waha::Client.new(http: http)
   end
 end

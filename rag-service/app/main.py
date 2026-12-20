@@ -7,7 +7,7 @@ import tempfile
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from app.providers import models as _models, index_directory, local, missing_local_models
 
 from app.answering import answer_question
 from app.knowledge import build_snapshot, publish_snapshot, active_index_name
@@ -16,7 +16,7 @@ from app.schemas import IndexResponse, QueryRequest, QueryResponse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(PROJECT_ROOT.parent / ".env", override=False)
-INDEX_ROOT = Path(os.environ.get("KNOWLEDGE_INDEX_ROOT", PROJECT_ROOT / "data/customer_knowledge"))
+INDEX_ROOT = index_directory(os.environ.get("KNOWLEDGE_INDEX_ROOT", PROJECT_ROOT / "data/customer_knowledge"))
 SOURCE_DIR = Path(os.environ.get("KNOWLEDGE_SOURCE_DIR", PROJECT_ROOT / "data/sources"))
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 app = FastAPI(title="Local Support RAG", docs_url=None, redoc_url=None)
@@ -30,21 +30,6 @@ def require_shared_secret(x_rag_shared_secret: str | None = Header(default=None)
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-def _models():
-    api_key = os.environ.get("GOOGLE_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail="Answer service is not configured")
-    chat = ChatGoogleGenerativeAI(
-        google_api_key=api_key,
-        model=os.environ.get("RAG_CHAT_MODEL", "gemini-3.5-flash-lite"),
-    )
-    embeddings = GoogleGenerativeAIEmbeddings(
-        google_api_key=api_key,
-        model=os.environ.get("RAG_EMBEDDING_MODEL", "gemini-embedding-001"),
-    )
-    return chat, embeddings
-
-
 @app.get("/health")
 def health():
     return {"status": "ok", "configured": bool(os.environ.get("RAG_SHARED_SECRET"))}
@@ -53,6 +38,8 @@ def health():
 @app.post("/query", response_model=QueryResponse, dependencies=[Depends(require_shared_secret)])
 def query(request: QueryRequest):
     try:
+        if local() and missing_local_models():
+            raise HTTPException(status_code=503, detail="Local models are not installed")
         chat, embeddings = _models()
         result = answer_question(request, chat, embeddings, INDEX_ROOT)
         return QueryResponse.model_validate(result)

@@ -1,7 +1,7 @@
 class ProcessInboundMessageJob < ApplicationJob
   queue_as :default
 
-  def perform(message_id)
+  def perform(message_id, external: false, answer: nil)
     seed = Message.find_by(id: message_id)
     return unless seed
 
@@ -13,6 +13,7 @@ class ProcessInboundMessageJob < ApplicationJob
         .where(direction: "inbound", processing_status: "pending")
         .order(:id)
 
+      pending = pending.where(id: message_id) if external
       pending.each do |inbound|
         next if inbound.reply.present?
 
@@ -22,7 +23,11 @@ class ProcessInboundMessageJob < ApplicationJob
           next
         end
 
-        result = Answers::Responder.call(conversation, inbound, settings)
+        result = if external
+          Answers::Responder.call(conversation, inbound, settings) { answer }
+        else
+          Answers::Responder.call(conversation, inbound, settings)
+        end
         if result.fetch(:handoff, false)
           conversation.update!(status: "human_support")
           result = { text: settings.handoff_text, source: "handoff", metadata: {}, fallback: false }
@@ -56,6 +61,8 @@ class ProcessInboundMessageJob < ApplicationJob
         outgoing_ids << outgoing.id
       end
     end
+
+    return if ENV["BOT_MODE"] == "n8n_ollama"
 
     outgoing_ids.each { |id| DeliverMessageJob.perform_later(id) }
   rescue ActiveRecord::RecordNotFound

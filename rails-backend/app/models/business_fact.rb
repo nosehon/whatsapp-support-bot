@@ -8,7 +8,7 @@ class BusinessFact < ApplicationRecord
 
   def self.lookup(question)
     normalized = BusinessFaq.normalize(question)
-    active.find_each.find do |fact|
+    where(active: true).find_each.find do |fact|
       fact.normalized_aliases.include?(normalized)
     end
   end

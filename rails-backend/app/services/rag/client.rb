@@ -23,7 +23,7 @@ module Rag
         uri.port,
         use_ssl: uri.scheme == "https",
         open_timeout: 2,
-        read_timeout: 20
+        read_timeout: ENV["BOT_MODE"] == "n8n_ollama" ? 120 : 20
       ) { |http| http.request(request) }
       raise Error, "Answer service returned #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 

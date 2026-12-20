@@ -14,7 +14,7 @@ Proyecto independiente para soporte por WhatsApp con WAHA NOWEB, Rails 8, MySQL,
 ## Requisitos
 
 - Docker Engine con Docker Compose.
-- Una clave de Google AI Studio para Gemini.
+- Python 3 para el iniciador y el panel local. Una clave de Google AI Studio si eliges Gemini.
 - Un número secundario de WhatsApp para pruebas. WAHA NOWEB funciona como una sesión de WhatsApp Web; conserva la sesión en el volumen `waha_sessions`.
 
 ## Iniciar WhatsApp localmente
@@ -27,24 +27,33 @@ cp .env.example .env
 
 Edita `.env` y reemplaza todos los valores `replace-with-*`. Mantén `.env` privado y fuera de Git.
 
-Construye las imágenes de Rails y FastAPI con:
+En Linux con Docker Compose v2 y Python 3, selecciona el modo en el `.env` de la raíz y ejecuta `./bin/bot` desde la raíz. El iniciador mantiene el mismo proyecto Docker y los mismos volúmenes al cambiar de modo. Si el archivo ya existe, edítalo sin reemplazarlo.
 
-```bash
-npm run build
-```
+| BOT_MODE | Procesamiento de WhatsApp | Configuración necesaria |
+| --- | --- | --- |
+| `rails_gemini` (predeterminado) | Rails recibe eventos de WAHA y Solid Queue procesa y entrega respuestas con Gemini | `GOOGLE_API_KEY` |
+| `n8n_ollama` | Rails recibe y almacena el evento firmado. n8n consulta los pendientes, decide si necesita documentos, consulta RAG con Ollama y solicita a Rails el registro y entrega. Su trabajador permanece apagado. | `FLOW_TOKEN` aleatorio y los dos modelos de Ollama |
 
-Inicia los servicios:
+En ambos modos se requieren los secretos de WAHA y RAG del archivo de ejemplo. El bot empieza deshabilitado. Para cambiar de modo, cierra el panel con Ctrl+C, cambia `BOT_MODE` y vuelve a ejecutar `./bin/bot`. Los contenedores siguen funcionando cuando cierras el panel. Para detener todo desde la raíz usa `docker compose --env-file .env -p waha -f waha/docker-compose.yml --profile '*' stop`.
+
+**Panel de consulta.** Abre `http://127.0.0.1:8088` mientras corre el iniciador. Puedes cambiar `PANEL_PORT` en el archivo. El panel actualiza el estado de los contenedores, los eventos recientes y los modelos instalados cada diez segundos. Los eventos muestran servicio, fecha, nivel o resultado HTTP para evitar divulgar conversaciones y claves. Rails, WAHA y RAG conservan los puertos definidos en tu archivo.
+
+**Preparar n8n y Ollama en la PC de destino.** Configura `BOT_MODE=n8n_ollama` y genera un `FLOW_TOKEN` con `openssl rand -hex 32`. Arranca con `./bin/bot`. En otra terminal, desde la raíz, descarga los modelos allí una sola vez:
 
 ```bash
 cd waha
-docker compose --env-file ../.env up --build -d
+docker compose --env-file ../.env --profile n8n_ollama exec ollama ollama pull qwen3.5:4b
+docker compose --env-file ../.env --profile n8n_ollama exec ollama ollama pull embeddinggemma
 ```
 
-Los servicios locales quedan disponibles en:
+Puedes elegir otros modelos locales mediante `OLLAMA_CHAT_MODEL` y `OLLAMA_EMBEDDING_MODEL`. El arranque comprueba el modo y deja la descarga de modelos a cargo del operador. Cuando prepares los documentos, ejecuta el comando de indexación de este README en cada modo que vayas a usar. Se comparten los archivos fuente, mientras que cada modelo de búsqueda usa su propio índice.
 
-- Rails: `http://127.0.0.1:3000/up`
-- WAHA: `http://127.0.0.1:3001`
-- Salud de RAG: `http://127.0.0.1:8000/health`
+1. Abre n8n en `http://127.0.0.1:5678`, crea el usuario local e importa `n8n/support.json` desde el editor.
+2. Crea dos credenciales **Header Auth**. Para los nodos que llaman a Rails usa el nombre de cabecera `X-Flow-Token` y el valor de `FLOW_TOKEN`. Para **Consultar Ollama** usa `X-RAG-Shared-Secret` y el valor de `RAG_SHARED_SECRET`.
+3. Publica el flujo una sola vez. Cada diez segundos comprueba los pendientes. Un error de conexión con el servicio de IA deja el mensaje pendiente. El volumen de n8n conserva el usuario, las credenciales y el flujo entre arranques.
+4. Vincula la sesión WAHA con un número de prueba. Mantén el webhook global que viene configurado. Habilita el bot como se indica abajo, pregunta por un dato conocido y verifica en WhatsApp que llegue una sola respuesta.
+
+Para los siguientes comandos de operación, entra en `waha/`.
 
 MySQL solo está disponible dentro de la red privada de Compose. Abre el panel de WAHA, inicia la sesión `default` y vincula el número secundario de prueba. El bot empieza deshabilitado. Habilítalo después de configurar respuestas iniciales:
 
@@ -62,6 +71,8 @@ La configuración de Neon está en `neon.ts`. Rails usa PostgreSQL en producció
 Configura `DATABASE_URL` (pooler), `DATABASE_URL_UNPOOLED` (migraciones) y `SECRET_KEY_BASE` como variables del entorno de despliegue; genera esta última con `bin/rails secret`. Antes de iniciar Rails por primera vez en producción, ejecuta `bin/rails db:prepare` con `DATABASE_URL` apuntando temporalmente a `DATABASE_URL_UNPOOLED`. El Compose local sigue usando MySQL y no requiere credenciales de Neon.
 
 ## Base de conocimiento
+
+En el panel local `http://127.0.0.1:8088/`, abre **Documentos del bot**, selecciona un PDF con texto o un TXT en UTF-8 de hasta 20 MB y pulsa **Subir e indexar**. El panel guarda el archivo en `rag_documents/` y actualiza el índice del modo activo. Los PDF escaneados necesitan OCR antes de subirlos. Para usar los mismos documentos después de cambiar de modo, indexa en ese modo con el comando de abajo.
 
 Coloca PDFs o archivos UTF-8 `.txt` en `rag_documents/` y publícalos con:
 
@@ -82,7 +93,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Configura `TELEGRAM_BOT_TOKEN` y `TELEGRAM_ADMIN_IDS`, además de `GOOGLE_API_KEY`, `RAG_SHARED_SECRET` y `RAG_BASE_URL=http://127.0.0.1:8000`, y ejecuta:
+Configura `TELEGRAM_BOT_TOKEN` y `TELEGRAM_ADMIN_IDS`, además de `RAG_SHARED_SECRET` y `RAG_BASE_URL=http://127.0.0.1:8000`, y ejecuta:
 
 ```bash
 python telegram_bot.py

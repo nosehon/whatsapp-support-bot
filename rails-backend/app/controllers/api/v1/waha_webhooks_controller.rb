@@ -21,7 +21,7 @@ module Api
         return render(json: { status: "ignored" }, status: :ok) if normalized.nil?
 
         message, created = persist_inbound(normalized)
-        ProcessInboundMessageJob.perform_later(message.id) if created && message.processing_status == "pending"
+        ProcessInboundMessageJob.perform_later(message.id) if created && message.processing_status == "pending" && ENV["BOT_MODE"] != "n8n_ollama"
 
         render json: { status: created ? "created" : "duplicate" }
       rescue JSON::ParserError, EncodingError
@@ -31,6 +31,9 @@ module Api
       rescue ActiveRecord::RecordNotUnique
         render json: { status: "duplicate" }, status: :ok
       rescue ActiveRecord::RecordInvalid => error
+        if error.record.is_a?(Message) && error.record.errors.of_kind?(:provider_event_id, :taken)
+          return render json: { status: "duplicate" }, status: :ok
+        end
         Rails.logger.warn("WAHA event rejected: #{error.class.name}")
         render json: { error: "invalid event" }, status: :unprocessable_entity
       end

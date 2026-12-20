@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Start the Linux Compose project using the mode in its .env file."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+os.chdir(ROOT)
+compose = ["docker", "compose", "-p", "waha", "--env-file", ".env", "-f", "waha/docker-compose.yml"]
+# Compose parses quoting and interpolation. Keep the resulting secrets in memory.
+env = {k: v for k, v in os.environ.items() if k not in ("BOT_MODE", "COMPOSE_PROFILES")}
+def call(*args, capture=False):
+    return subprocess.run(compose + list(args), env=env, check=True, text=True,
+                          stdout=subprocess.PIPE if capture else None).stdout
+
+config = json.loads(call("--profile", "*", "config", "--format", "json", capture=True))
+services = config["services"]
+mode = services["rails"]["environment"]["BOT_MODE"]
+if mode not in ("rails_gemini", "n8n_ollama"):
+    sys.exit("BOT_MODE debe ser rails_gemini o n8n_ollama.")
+required = ("FLOW_TOKEN", "rails") if mode == "n8n_ollama" else ("GOOGLE_API_KEY", "rag-service")
+if not services[required[1]]["environment"].get(required[0]):
+    sys.exit("Configura " + required[0] + " en .env")
+inactive = ["rails-worker"] if mode == "n8n_ollama" else ["n8n", "ollama"]
+call("--profile", "*", "stop", "-t", "180", *inactive)
+call("--profile", mode, "up", "--build", "-d")
+# Resume persisted work that arrived while n8n was processing or stopped.
+if mode == "rails_gemini":
+    call("exec", "-T", "rails", "bin/rails", "bot:resume_pending")
+port = int(services["rails"]["environment"]["PANEL_PORT"])
+os.execv(sys.executable, [sys.executable, str(ROOT / "bin/panel.py"), str(port), mode,
+    services["rag-service"]["environment"]["OLLAMA_CHAT_MODEL"],
+    services["rag-service"]["environment"]["OLLAMA_EMBEDDING_MODEL"]])
