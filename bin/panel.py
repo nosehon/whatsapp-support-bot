@@ -1,6 +1,8 @@
 """Local bot status and knowledge document uploads."""
+import atexit
 import html
 import re
+import signal
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +15,7 @@ COMPOSE = ["docker", "compose", "-p", "waha", "--env-file", ".env", "-f", "waha/
 SOURCE_DIR = Path(__file__).resolve().parents[1] / "rag_documents"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 UPLOAD_LOCK = Lock()
+shutdown_started = False
 
 UPLOAD_FORM = """
 <section>
@@ -71,6 +74,29 @@ def output(*args):
         return result.stdout if result.returncode == 0 else "Servicio no disponible"
     except subprocess.TimeoutExpired:
         return "Tiempo de espera agotado"
+
+
+def stop_services():
+    global shutdown_started
+    if shutdown_started:
+        return
+    shutdown_started = True
+    try:
+        result = subprocess.run(
+            COMPOSE + ["stop", "-t", "180"],
+            capture_output=True,
+            text=True,
+            timeout=190,
+        )
+        if result.returncode != 0:
+            print("No se pudieron detener todos los servicios de Docker.", file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired):
+        print("No se pudieron detener todos los servicios de Docker.", file=sys.stderr)
+
+
+def handle_exit(_signum, _frame):
+    stop_services()
+    raise SystemExit(0)
 
 class Panel(BaseHTTPRequestHandler):
     def local_request(self):
@@ -225,5 +251,13 @@ class Panel(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(page)
 
+server = ThreadingHTTPServer(("127.0.0.1", PORT), Panel)
+atexit.register(stop_services)
+for exit_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(exit_signal, handle_exit)
+
 print(f"Panel en http://127.0.0.1:{PORT}", flush=True)
-ThreadingHTTPServer(("127.0.0.1", PORT), Panel).serve_forever()
+try:
+    server.serve_forever()
+finally:
+    server.server_close()

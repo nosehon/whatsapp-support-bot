@@ -34,7 +34,7 @@ En Linux con Docker Compose v2 y Python 3, selecciona el modo en el `.env` de la
 | `rails_gemini` (predeterminado) | Rails recibe eventos de WAHA y Solid Queue procesa y entrega respuestas con Gemini | `GOOGLE_API_KEY` |
 | `n8n_ollama` | Rails recibe y almacena el evento firmado. n8n consulta los pendientes, decide si necesita documentos, consulta RAG con Ollama y solicita a Rails el registro y entrega. Su trabajador permanece apagado. | `FLOW_TOKEN` aleatorio y los dos modelos de Ollama |
 
-En ambos modos se requieren los secretos de WAHA y RAG del archivo de ejemplo. El bot empieza deshabilitado. Para cambiar de modo, cierra el panel con Ctrl+C, cambia `BOT_MODE` y vuelve a ejecutar `./bin/bot`. Los contenedores siguen funcionando cuando cierras el panel. Para detener todo desde la raíz usa `docker compose --env-file .env -p waha -f waha/docker-compose.yml --profile '*' stop`.
+En ambos modos se requieren los secretos de WAHA y RAG del archivo de ejemplo. El bot empieza deshabilitado. Para cambiar de modo, cierra el panel con Ctrl+C, cambia `BOT_MODE` y vuelve a ejecutar `./bin/bot`. Al cerrar el panel con Ctrl+C o al cerrar la terminal, el iniciador detiene todos los servicios del proyecto para que WAHA no siga enviando mensajes.
 
 **Panel de consulta.** Abre `http://127.0.0.1:8088` mientras corre el iniciador. Puedes cambiar `PANEL_PORT` en el archivo. El panel actualiza el estado de los contenedores, los eventos recientes y los modelos instalados cada diez segundos. Los eventos muestran servicio, fecha, nivel o resultado HTTP para evitar divulgar conversaciones y claves. Rails, WAHA y RAG conservan los puertos definidos en tu archivo.
 
